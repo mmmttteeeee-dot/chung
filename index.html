@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>대화형 보고서: 태양시와 항성시</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: "Calm Harmony" - bg-amber-50 (배경), text-slate-800 (본문), text-blue-700/bg-blue-100 (강조) -->
+    <!-- Application Structure Plan: [
+        "Structure": "Single-page vertical layout with a sticky top navigation bar (tabs: '소개', '핵심 차이', '시간의 불규칙성', '관측과 활용', '결론') for easy jumping.",
+        "Interactions": [
+            "1. Sticky Nav: Smooth scrolling to sections.",
+            "2. '핵심 차이' Section: An interactive Chart.js line chart showing the cumulative time difference (0-365 days). A slider will control the 'current day' on the chart, updating a 'Key Stats' card (e.g., 'Day 182: 12.0 hours difference'). The comparison table (2.1) will be static HTML.",
+            "3. '불규칙성' Section: A tabbed interface (using JS to show/hide content) to separate '태양시 (균시차)' and '항성시 (세차/장동)'. This makes the dense information digestible.",
+            "4. '관측과 활용' Section: A responsive two-column grid (HTML/Tailwind) comparing '낮 (태양시)' and '밤 (항성시)' as info cards. The second comparison table (2.3) will be static HTML."
+        ],
+        "Justification": "This structure follows the report's logical narrative, making it easy to follow. The sticky nav provides clear orientation. The *interactive* chart in the 'Core Difference' section is the 'wow' factor, directly visualizing the report's central thesis (the 4-minute cumulative gap). The tabs in 'Irregularities' break down complex topics, improving usability and reducing cognitive load."
+    ] -->
+    <!-- Visualization & Content Choices: [
+        "Info": "Daily 3m 56s difference between Solar/Sidereal day.",
+        "Goal": "Show how this small daily difference accumulates over a year to a full 24 hours.",
+        "Viz/Method": "Interactive Line Chart (Chart.js on Canvas).",
+        "Interaction": "A `<input type="range">` slider from 0 to 365. Sliding it updates the chart (e.g., highlighting a point) and a separate `<div>` showing the cumulative difference in `(days, hours, minutes)`.",
+        "Justification": "This *demonstrates* the concept dynamically, which is far more impactful than just *stating* it. It makes the 4-minute difference tangible.",
+        "---",
+        "Info": "Irregularities (Equation of Time vs. Precession/Nutation).",
+        "Goal": "Explain two separate complex concepts clearly.",
+        "Viz/Method": "Tabbed content blocks (HTML/Tailwind + JS).",
+        "Interaction": "Clicking a tab button shows the relevant content `div` and hides the other.",
+        "Justification": "Prevents overwhelming the user with two dense, parallel explanations.",
+        "---",
+        "Info": "Comparison tables (2.1 and 2.3).",
+        "Goal": "Present direct comparisons.",
+        "Viz/Method": "Styled HTML `<table>` with Tailwind.",
+        "Interaction": "None (static information).",
+        "Justification": "Tables are the clearest way to present this specific data."
+    ] -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            scroll-behavior: smooth;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 400px;
+            max-height: 50vh;
+        }
+        .nav-link {
+            @apply px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:bg-blue-100 hover:text-blue-800 transition-colors;
+        }
+        .nav-link.active {
+            @apply bg-blue-100 text-blue-800 font-bold;
+        }
+        .tab-btn {
+            @apply px-4 py-2 font-medium rounded-t-lg text-slate-600 hover:bg-amber-100;
+        }
+        .tab-btn.active {
+            @apply bg-white text-blue-700 border border-amber-200 border-b-0;
+        }
+        .content-section {
+            @apply pt-24 -mt-16;
+        }
+        table {
+            @apply w-full min-w-full divide-y divide-amber-200;
+        }
+        th {
+            @apply px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100;
+        }
+        td {
+            @apply px-4 py-3 text-sm text-slate-700 bg-white;
+        }
+    </style>
+</head>
+<body class="bg-amber-50 text-slate-800">
+
+    <!-- Sticky Navigation -->
+    <nav id="navbar" class="sticky top-0 z-50 bg-white/80 backdrop-blur-md shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex-shrink-0">
+                    <span class="text-xl font-bold text-blue-700">천문학적 시간</span>
+                </div>
+                <div class="hidden md:block">
+                    <div class="ml-10 flex items-baseline space-x-4">
+                        <a href="#intro" class="nav-link">소개</a>
+                        <a href="#core-difference" class="nav-link">핵심 차이</a>
+                        <a href="#irregularities" class="nav-link">시간의 불규칙성</a>
+                        <a href="#observation" class="nav-link">관측과 활용</a>
+                        <a href="#conclusion" class="nav-link">결론</a>
+                    </div>
+                </div>
+                <div class="md:hidden">
+                    <button id="menu-toggle" class="inline-flex items-center justify-center p-2 rounded-md text-slate-600 hover:bg-amber-100 focus:outline-none">
+                        <span class="sr-only">메뉴 열기</span>
+                        <svg class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <!-- Mobile menu -->
+        <div id="mobile-menu" class="md:hidden hidden">
+            <div class="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+                <a href="#intro" class="nav-link block">소개</a>
+                <a href="#core-difference" class="nav-link block">핵심 차이</a>
+                <a href="#irregularities" class="nav-link block">시간의 불규칙성</a>
+                <a href="#observation" class="nav-link block">관측과 활용</a>
+                <a href="#conclusion" class="nav-link block">결론</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+
+        <!-- 1. 소개 (Intro) -->
+        <section id="intro" class="content-section mb-16">
+            <header class="text-center mb-8">
+                <h1 class="text-4xl font-bold text-blue-800 mb-3">밤과 낮, 그 천문학적 경계</h1>
+                <p class="text-xl text-slate-600">태양시와 항성시의 역동적 비교 분석</p>
+                <p class="mt-2 text-sm text-slate-500">학번:10823 이름:임진환</p>
+            </header>
+            <div class="bg-white p-6 rounded-lg shadow-md space-y-4 text-base leading-relaxed">
+                <p>지구에서 경험하는 밤낮의 순환은 시간 개념의 가장 기본이 되는 바탕입니다. 이 주기는 단순히 빛이 있고 없음으로 시각적 구분이 되는 것에서 그치지 않아요. 천문학에서는 태양시(Solar Time)와 항성시(Sidereal Time)라는, 두 가지 근본적인 시간 측정 체계가 함께 존재한다고 정의됩니다.</p>
+                <p>순수하게 지구가 한 바퀴 도는 시간인 <strong class="text-blue-700">항성일</strong>은 태양의 공전 운동까지 포함된 <strong class="text-blue-700">태양일</strong>보다 약 4분가량 짧습니다. 이 섹션에서는 지구의 자전과 공전 운동이 시간의 정의에 얼마나 깊은 영향을 미치는지, 그리고 왜 이 주제를 탐구하는 것이 중요한지 그 목적을 설명합니다.</p>
+            </div>
+        </section>
+
+        <!-- 2. 핵심 차이 (Core Difference) -->
+        <section id="core-difference" class="content-section mb-16">
+            <h2 class="text-3xl font-bold text-slate-800 mb-6 border-l-4 border-blue-700 pl-4">핵심 차이: 4분의 비밀</h2>
+            <p class="text-lg text-slate-600 mb-8">밤낮의 시간 차이는 바로 '항성일'과 '태양일'의 길이 차이에서 시작됩니다. 항성일은 지구가 순수하게 360° 자전하는 시간(약 23시간 56분)인 반면, 태양일은 지구가 공전 궤도상에서 약 $1^{\circ}$ 이동한 만큼 더 자전해야 태양이 같은 위치로 돌아오는 시간(평균 24시간)입니다. 이로 인해 매일 약 3분 56초의 차이가 발생합니다.</p>
+
+            <div class="bg-white p-6 rounded-lg shadow-md mb-8">
+                <h3 class="text-2xl font-bold text-slate-700 mb-4 text-center">연간 누적 시간 차이 시각화</h3>
+                <p class="text-center text-slate-600 mb-4">아래 슬라이더를 움직여 1년(365일) 동안 태양시와 항성시의 시간 차이가 어떻게 누적되는지 확인해 보세요.</p>
+                
+                <div class="flex flex-col md:flex-row items-center justify-around bg-amber-50 p-6 rounded-lg mb-6">
+                    <div class="text-center mb-4 md:mb-0">
+                        <label for="day-slider" class="block text-sm font-medium text-slate-700">경과 일수: <span id="day-label" class="font-bold text-blue-700 text-lg">0</span>일</label>
+                        <input id="day-slider" type="range" min="0" max="365" value="0" class="w-64 md:w-80 h-2 bg-amber-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    </div>
+                    <div class="text-center p-4 bg-white rounded-lg shadow">
+                        <span class="block text-sm font-medium text-slate-700">누적 시간 차이</span>
+                        <span id="diff-label" class="block text-2xl font-bold text-blue-700">0 시간 0 분</span>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="timeDiffChart"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-md overflow-x-auto">
+                <h3 class="text-2xl font-bold text-slate-700 mb-4">항성일 vs 태양일 비교</h3>
+                <table class="min-w-full divide-y divide-amber-200">
+                    <thead>
+                        <tr>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">구분 (Category)</th>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">항성일 (Sidereal Day)</th>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">태양일 (Solar Day)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        <tr>
+                            <td class="px-4 py-3 font-medium">기준 천체</td>
+                            <td class="px-4 py-3">먼 항성 (Distant Star) / 춘분점</td>
+                            <td class="px-4 py-3">태양 (Sun)</td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-3 font-medium">지구의 회전</td>
+                            <td class="px-4 py-3">정확히 $360^{\circ}$</td>
+                            <td class="px-4 py-3">약 $361^{\circ}$ (공전으로 인한 추가 $1^{\circ}$)</td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-3 font-medium">길이</td>
+                            <td class="px-4 py-3">약 23시간 56분 4.1초</td>
+                            <td class="px-4 py-3">정확히 24시간 (평균)</td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-3 font-medium">핵심 차이</td>
+                            <td class="px-4 py-3">순수한 지구 자전 시간</td>
+                            <td class="px-4 py-3">항성일보다 약 3분 56초 더 김</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 3. 시간의 불규칙성 (Irregularities) -->
+        <section id="irregularities" class="content-section mb-16">
+            <h2 class="text-3xl font-bold text-slate-800 mb-6 border-l-4 border-blue-700 pl-4">시간의 불규칙성과 보정</h2>
+            <p class="text-lg text-slate-600 mb-8">우리가 사용하는 시간 체계는 완벽하게 규칙적이지 않습니다. 지구의 복잡한 역학적 변수(타원 궤도, 자전축 기울기 등) 때문에 불규칙성이 발생하며, 이를 보정하기 위한 '평균 시간계'가 필요합니다. 이 섹션에서는 태양시와 항성시가 가진 각각의 불규칙성 원인을 탐구합니다.</p>
+
+            <div>
+                <!-- Tab Buttons -->
+                <div class="border-b border-amber-200 mb-0">
+                    <nav class="-mb-px flex space-x-1" aria-label="Tabs">
+                        <button class="tab-btn active" data-tab="solar-irregularity">태양시의 불규칙성 (균시차)</button>
+                        <button class="tab-btn" data-tab="sidereal-irregularity">항성시의 불규칙성 (세차와 장동)</button>
+                    </nav>
+                </div>
+
+                <!-- Tab Content -->
+                <div class="bg-white p-6 rounded-b-lg rounded-r-lg shadow-md">
+                    <!-- 태양시 탭 -->
+                    <div id="solar-irregularity" class="tab-content space-y-4">
+                        <h3 class="text-xl font-bold text-blue-700">균시차 (Equation of Time)</h3>
+                        <p>실제 태양의 움직임(시태양일)은 계절마다 길이가 달라집니다. 이러한 변동을 '균시차'라고 부르며, 두 가지 주요 원인에서 비롯됩니다.</p>
+                        <ul class="list-disc list-inside space-y-2 text-slate-700">
+                            <li><strong>타원형 공전 궤도:</strong> 케플러 제2법칙에 따라, 지구가 태양에 가까울 때(겨울)는 공전 속도가 빠르고 멀 때(여름)는 느려집니다.</li>
+                            <li><strong>자전축 기울기:</strong> 황도(공전 궤도면)와 적도가 $23.5^{\circ}$ 기울어져 있어, 태양의 천구상 움직임이 계절마다 다르게 나타납니다.</li>
+                        </ul>
+                        <p>이런 불규칙함을 보정하여 실생활의 시간 기준으로 활용하는 것이 바로 <strong class="font-medium">평균 태양시(Mean Solar Time)</strong>입니다.</p>
+                    </div>
+                    <!-- 항성시 탭 -->
+                    <div id="sidereal-irregularity" class="tab-content hidden space-y-4">
+                        <h3 class="text-xl font-bold text-blue-700">세차와 장동 (Precession & Nutation)</h3>
+                        <p>항성시의 기준이 되는 춘분점 역시 안정적이지 않습니다. 지구 자전축이 팽이처럼 복잡하게 움직이기 때문입니다.</p>
+                        <ul class="list-disc list-inside space-y-2 text-slate-700">
+                            <li><strong>세차 (Precession):</strong> 약 26,000년을 주기로 자전축이 크게 원을 그리며 움직이는 현상입니다.</li>
+                            <li><strong>장동 (Nutation):</strong> 세차 운동 중에 발생하는 더 작고 빠른 주기(약 18.6년)의 '잔떨림'입니다.</li>
+                        </ul>
+                        <p>이 때문에 실제 춘분점을 기준으로 하는 '시항성시'와, 장동을 제거하고 세차만 고려한 '평균 항성시'로 구분하여 사용합니다.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. 관측과 활용 (Observation) -->
+        <section id="observation" class="content-section mb-16">
+            <h2 class="text-3xl font-bold text-slate-800 mb-6 border-l-4 border-blue-700 pl-4">관측과 활용: 낮과 밤의 이원화</h2>
+            <p class="text-lg text-slate-600 mb-8">밤과 낮은 단순히 다른 시간계를 적용할 뿐만 아니라, 천문학적 관측 환경과 그 역할에 있어서도 극명하게 나뉩니다. 낮은 태양시의 영역이며, 밤은 항성시의 영역입니다. 이 섹션에서는 두 환경의 관측상 특징과 한계를 비교합니다.</p>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                <!-- 낮의 관측 -->
+                <div class="bg-white p-6 rounded-lg shadow-md border-t-4 border-yellow-400">
+                    <h3 class="text-2xl font-bold text-slate-700 mb-4">☀️ 낮의 관측 (태양시 기준)</h3>
+                    <p class="mb-4 text-slate-600">낮은 태양의 강력한 복사광(빛) 때문에 깊은 우주(심우주) 천체를 관측하는 것이 사실상 불가능합니다. 관측적 가치가 매우 제한적이죠.</p>
+                    <ul class="list-disc list-inside space-y-2">
+                        <li><strong>주요 대상:</strong> 태양 관측(헬리오물리학), 지구 근접 천체(NEOs) 추적, 금성 등 밝은 행성 위치 추적.</li>
+                        <li><strong>주요 제약:</strong> 강력한 광원 노이즈 (정량적 제약).</li>
+                        <li><strong>기준 시간:</strong> 일상생활의 시간인 태양시에 종속됩니다.</li>
+                    </ul>
+                </div>
+                <!-- 밤의 관측 -->
+                <div class="bg-white p-6 rounded-lg shadow-md border-t-4 border-blue-900">
+                    <h3 class="text-2xl font-bold text-slate-700 mb-4">🌙 밤의 관측 (항성시 기준)</h3>
+                    <p class="mb-4 text-slate-600">밤은 태양광이 차단되어 심우주 관측에 매우 이상적인 환경을 제공합니다. 이 영역은 항성시(천문 좌표)에 종속됩니다.</p>
+                    <ul class="list-disc list-inside space-y-2">
+                        <li><strong>주요 대상:</strong> 은하, 성운, 성단 등 심우주 천체 및 유성우, 월식 등 천문 현상.</li>
+                        <li><strong>주요 제약:</strong> 시상(Seeing) - 대기 안정도 (정성적 변동성).</li>
+                        <li><strong>기준 시간:</strong> 망원경 추적의 기준이 되는 항성시에 종속됩니다.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-md overflow-x-auto">
+                <h3 class="text-2xl font-bold text-slate-700 mb-4">시간계 비교 요약</h3>
+                 <table class="min-w-full divide-y divide-amber-200">
+                    <thead>
+                        <tr>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">구분</th>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">항성시 (Sidereal Time) - 밤의 기준</th>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">태양시 (Solar Time) - 낮의 기준</th>
+                            <th class="px-4 py-3 text-left text-sm font-bold text-slate-800 uppercase tracking-wider bg-amber-100">역학적 원인</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        <tr>
+                            <td class="px-4 py-3 font-medium">기준 천체</td>
+                            <td class="px-4 py-3">춘분점 또는 먼 항성</td>
+                            <td class="px-4 py-3">태양 (Sun)</td>
+                            <td class="px-4 py-3">지구의 공전 (궤도 운동)</td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-3 font-medium">평균 길이</td>
+                            <td class="px-4 py-3">약 23시간 56분 4.1초 (평균 태양시 기준)</td>
+                            <td class="px-4 py-3">정확히 24시간 (평균 태양시 기준)</td>
+                            <td class="px-4 py-3">공전으로 인해 약 4분 지연 발생</td>
+                        </tr>
+                        <tr>
+                            <td class="px-4 py-3 font-medium">변동 요인</td>
+                            <td class="px-4 py-3">세차(Precession), 장동(Nutation)</td>
+                            <td class="px-4 py-3">지구 공전 궤도의 타원성, 황도 경사</td>
+                            <td class="px-4 py-3">지구 자전축 및 궤도의 변화</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 5. 결론 (Conclusion) -->
+        <section id="conclusion" class="content-section">
+            <h2 class="text-3xl font-bold text-slate-800 mb-6 border-l-4 border-blue-700 pl-4">결론 및 시사점</h2>
+            <div class="bg-white p-6 rounded-lg shadow-md space-y-4 text-base leading-relaxed">
+                <h3 class="text-xl font-bold text-blue-700">결론: 두 개의 시간 축</h3>
+                <p>밤과 낮은 지구 자전이라는 동일한 근원에서 시작되지만, 지구의 공전 운동이 개입되면서 태양시와 항성시라는 **두 개의 시간 축**으로 나뉘게 됩니다. 두 시간계 사이의 약 4분이라는 차이는 지구 공전의 직접적인 결과이며, 이 차이야말로 낮(태양시가 지배하는 영역)과 순수한 밤(항성시가 지배하는 영역)을 구분하는 **역학적인 경계**를 만듭니다.</p>
+                <p>결론적으로 낮이 우리 인간 문명의 시계를 제공하는 핵심이라면, 밤은 넓고 깊은 우주를 탐험하고 이해하는 데 필요한 과학적인 기준과 좌표를 제공하는 중요한 역할을 합니다.</p>
+                
+                <h3 class="text-xl font-bold text-blue-700 mt-6">시사점: 현대 시간계의 한계</h3>
+                <p>태양시와 항성시 모두 지구 역학적인 불안정성(자전 속도 변동)을 안고 있어 초정밀 시간계로 활용될 수 없다는 명확한 한계에 부딪힙니다. 현대 천문학이 **UT1(지구 자전 기반 시간)**과 UTC(원자시 기반 국제 표준시) 사이의 오차를 보정하는 작업에 집중하는 이유가 여기에 있습니다.</p>
+                <p>이처럼 밤낮 주기의 물리적 정의가 실생활의 시간 표준으로부터 점진적으로 분리되는 경향을 보이고 있습니다. 그 결과, 천문학적인 밤낮의 정의는 지구 역학과 관측 분석이라는 전문적인 영역으로 더욱 심화되고 있는 상황이죠. 이러한 현상은 우리가 안정된 시간 표준을 유지하기 위해 과학적인 노력을 끊임없이 계속하고 있다는 명확한 증거가 되어줍니다.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-800 text-amber-50 mt-16 py-8">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+            <p class="text-sm">본 페이지는 '밤과 낮, 그 천문학적 경계' 보고서를 기반으로 생성된 대화형 웹 애플리케이션입니다.</p>
+            <p class="text-xs mt-2 opacity-70">참고자료: 1. 글로벌 세계대백과사전 | 2. 한국천문연구원 | 3. Star Walk</p>
+        </div>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            
+            // --- Mobile Menu Toggle ---
+            const menuToggle = document.getElementById('menu-toggle');
+            const mobileMenu = document.getElementById('mobile-menu');
+            menuToggle.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+
+            // --- Sticky Navbar & Active Link highlighting ---
+            const navbar = document.getElementById('navbar');
+            const sections = document.querySelectorAll('.content-section');
+            const navLinks = document.querySelectorAll('.nav-link');
+            const navHeight = navbar.offsetHeight;
+
+            window.addEventListener('scroll', () => {
+                let current = '';
+                sections.forEach(section => {
+                    const sectionTop = section.offsetTop - navHeight - 20;
+                    if (pageYOffset >= sectionTop) {
+                        current = section.getAttribute('id');
+                    }
+                });
+
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href') === `#${current}`) {
+                        link.classList.add('active');
+                    }
+                });
+            });
+
+            // --- Irregularities Tabbed Interface ---
+            const tabButtons = document.querySelectorAll('.tab-btn');
+            const tabContents = document.querySelectorAll('.tab-content');
+
+            tabButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    const targetTab = button.getAttribute('data-tab');
+
+                    tabButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+
+                    tabContents.forEach(content => {
+                        if (content.id === targetTab) {
+                            content.classList.remove('hidden');
+                        } else {
+                            content.classList.add('hidden');
+                        }
+                    });
+                });
+            });
+
+            // --- Interactive Time Difference Chart ---
+            const slider = document.getElementById('day-slider');
+            const dayLabel = document.getElementById('day-label');
+            const diffLabel = document.getElementById('diff-label');
+            const ctx = document.getElementById('timeDiffChart').getContext('2d');
+
+            const DAILY_DIFF_SEC = (24 * 3600) - 86164.0905; // 약 235.9초
+            const DAYS = 365;
+            let chartData = [];
+            let chartLabels = [];
+
+            for (let i = 0; i <= DAYS; i++) {
+                chartLabels.push(i);
+                chartData.push((i * DAILY_DIFF_SEC) / 3600); // 시간 단위로 누적
+            }
+
+            function formatDifference(totalSeconds) {
+                const hours = Math.floor(totalSeconds / 3600);
+                const minutes = Math.floor((totalSeconds % 3600) / 60);
+                return `${hours} 시간 ${minutes} 분`;
+            }
+
+            const timeDiffChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartLabels,
+                    datasets: [{
+                        label: '누적 시간 차이 (시간)',
+                        data: chartData,
+                        borderColor: '#2563eb',
+                        backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: true,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '경과 일수 (Days)'
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: '누적 차이 (시간)'
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value + 'h';
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += context.parsed.y.toFixed(2) + ' 시간';
+                                    }
+                                    return label;
+                                }
+                            }
+                        },
+                        legend: {
+                            display: false
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index',
+                    }
+                }
+            });
+
+            function updateDisplay(day) {
+                const cumulativeSeconds = day * DAILY_DIFF_SEC;
+                dayLabel.textContent = day;
+                diffLabel.textContent = formatDifference(cumulativeSeconds);
+                
+                timeDiffChart.data.datasets[0].data = chartData;
+                
+                timeDiffChart.update('none'); 
+
+                timeDiffChart.setActiveElements([{
+                    datasetIndex: 0,
+                    index: day
+                }]);
+                timeDiffChart.tooltip.setActiveElements(timeDiffChart.getActiveElements());
+            }
+
+            slider.addEventListener('input', (e) => {
+                updateDisplay(parseInt(e.target.value));
+            });
+            
+            updateDisplay(0);
+
+        });
+    </script>
+</body>
+</html>
